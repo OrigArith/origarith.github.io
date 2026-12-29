@@ -22,87 +22,116 @@ document.querySelectorAll('[data-show]').forEach(button => {
   dialog.onclick = e => { if(e.target===dialog) dialog.close() }
 })
 
-const canvas = $('canvas'), ctx = canvas.getContext('2d')
-const toggleMotion = $('#motion')
-let w,h,small,playing = !matchMedia('(prefers-reduced-motion: reduce)').matches
-let onscreen = false, elapsed = 0, frame, last, pointer=0, goal=0
-const {cos,sin,exp,PI} = Math
-const g = x => exp(-x*x)
-const clamp = x => Math.max(0,Math.min(1,x))
-function paint(t) {
-  ctx.clearRect(0,0,w,h)
-  const s = Math.min(w/850,h/550)
-  const cx = small ? .48 : .57
-  const d = Math.max(3,4.4*s), step = d/h
-  const dx = .017*sin(t*.35)+pointer*.022
-  const dy = .017*cos(t*.42)
-  const peaks = [[cx+.03+dx,.32+dy,.435,.171,.222],[cx+.36,.48,.32,.21,.28],[cx-.212,.45,.22,.146,.165],[cx+.12-dx,.72,.177,.162,.174]]
-  const field = (x,z) => {
-    let v=0
-    for(const [u,r,a,b,c] of peaks) v+= a*g((x-u)/b)*g((z-r)/c)
-    return v + .046*sin(13*x+5*z+t*.42) + .036*cos(21*x-6*z+t*.36) + .017*cos(32*x+12*z-t*.48) + .009*sin(47*x-9*z+t*.33)
-  }
-  ctx.fillStyle='#1754dd'
-  for(let i=0;i<w;i+=32) for(let j=6;j<h;j+=32) {
-    ctx.globalAlpha=.17*clamp(i/w*3-.3)
-    ctx.fillRect(i,j,1,1)
-  }
-  const marks=[]
-  for(let r=0;r<1;r+=step) {
-    const z=r, fade=clamp(r*9)*clamp((1-r)*6)
-    const size=(1.65+1.32*z)*s
-    for(let x=-.12+(z-.5)*.18;x<1.06;x+=d/w){
-      const u=x+.04*sin(z*6+x*4+t*.22)
-      const elevation=field(u,z)
-      const y=(.513+z*.463-elevation)*h
-      if(x<0||y>h)continue
-      const side=clamp((x-(small?-.14:.065))/(small?.42:.34))
-      ctx.globalAlpha=clamp(fade*side*(.38+elevation*1.35+.24*z))
-      ctx.fillStyle= z<.18?'#6194ff':z<.48?'#235bf9':z<.75?'#0b42ec':'#174ce8'
-      ctx.beginPath()
-      ctx.arc(x*w,y,Math.max(.33,size*.51),0,2*PI)
-      ctx.fill()
-    }
-  }
-  ctx.globalAlpha=1
-  for(const [x,z,l] of [[cx-.19,.445,49],[cx+.036,.323,65],[cx+.27,.57,82],[cx+.105,.735,37]]){
-    const px=x*w,py=(.513+z*.463-field(x+.04*sin(z*6+x*4+t*.22),z))*h
-    ctx.strokeStyle='#1d56fe88';ctx.lineWidth=1
-    ctx.beginPath();ctx.moveTo(px,py);ctx.lineTo(px,py-l*s);ctx.stroke()
-    ctx.fillStyle='#124cfb'
-    ctx.beginPath();ctx.arc(px,py,4.1*s,0,2*PI);ctx.fill()
-    ctx.strokeStyle='#fff';ctx.lineWidth=1.4;ctx.stroke()
-    ctx.beginPath();ctx.arc(px,py,8*s,0,2*PI);ctx.strokeStyle='#1b59ff77';ctx.lineWidth=1;ctx.stroke()
-    ctx.fillRect(px-1.6,py-l*s-1.6,3.2,3.2)
-  }
+const canvas = $('#etch'), toggleMotion = $('#motion')
+const {PI,cos,sin,min,max} = Math
+const tau=2*PI
+const paper='#f9f7ef',ink='#24241f',accent='#c53b24'
+function prepare(c){
+  const w=c.clientWidth,h=c.clientHeight,dpr=min(2.5,devicePixelRatio||1)
+  c.width=w*dpr;c.height=h*dpr
+  c.getContext('2d').scale(dpr,dpr)
 }
-function resize(){
-  const ratio=Math.min(2,devicePixelRatio)
-  w=canvas.clientWidth;h=canvas.clientHeight;small=innerWidth<=800
-  canvas.width=w*ratio;canvas.height=h*ratio;ctx.scale(ratio,ratio)
-  paint(elapsed)
+function draw(c,figure,phase=0){
+ const ctx=c.getContext('2d'),w=c.clientWidth,h=c.clientHeight
+ const large=figure===0
+ ctx.clearRect(0,0,w,h)
+ const n=large?186:48
+ const m=large?112:52
+ const loops=[],bounds=[Infinity,Infinity,-Infinity,-Infinity]
+ const tilt=[.92,1.18,.54,.94,.79,.15,.61][figure]
+ const rot=[-.55,.28,-.22,-.3,.74,.22,-.6][figure]+phase*.085
+ for(let i=0;i<n;i++){
+   const u=tau*i/n
+   let loop=[],depth=0
+   const f=[3,2,4,3,5,2,4][figure]
+   const a=[.61,.3,.48,.45,.28,.45,.41][figure]
+   const b=[.29,.4,.32,.23,.24,.29,.3][figure]
+   const twist=u*f*.5+phase*.22
+   for(let j=0;j<m;j++){
+     const v=tau*j/m
+     const radius=1 + a*cos(v)*cos(twist)-b*sin(v)*sin(twist)
+     const height=a*cos(v)*sin(twist)+b*sin(v)*cos(twist)+[.43,.57,.43,.61,.5,.43,.38][figure]*sin(u*(figure===3?3:2)+.4+phase*.19)
+     const X=radius*cos(u),Y=radius*sin(u)*cos(tilt)-height*sin(tilt)
+     const x=X*cos(rot)-Y*sin(rot),y=X*sin(rot)+Y*cos(rot)
+     depth+=radius*sin(u)*sin(tilt)+height*cos(tilt)
+     loop.push([x,y])
+     bounds[0]=min(x,bounds[0]);bounds[1]=min(y,bounds[1]);bounds[2]=max(x,bounds[2]);bounds[3]=max(y,bounds[3])
+   }
+   loops.push({loop,depth:depth/m,i})
+ }
+ const [l,t,r,b]=bounds
+ const scale=min(w/(r-l),h/(b-t))*(large?.92:.88)
+ ctx.save()
+ ctx.translate(w/2-scale*(l+r)/2,h/2-scale*(t+b)/2)
+ ctx.scale(scale,scale)
+ const width=(large?max(.5,min(1.04,w/620)):.65)/scale
+ loops.sort((a,b)=>a.depth-b.depth)
+ ctx.lineJoin='round'
+ ctx.strokeStyle=ink
+ for(const {loop,depth,i} of loops){
+   ctx.beginPath()
+   for(const [x,y] of loop) ctx.lineTo(x,y)
+   ctx.closePath()
+   ctx.fillStyle=paper
+   ctx.globalAlpha=large?.11:.24
+   ctx.fill()
+   ctx.globalAlpha=large?.69+.19*depth:.84
+   ctx.lineWidth=width
+   ctx.stroke()
+ }
+ ctx.globalAlpha=1
+ if(large) {
+   const [x,y]=loops.find(p=>p.i===Math.round(.635*n)).loop[4]
+   ctx.beginPath()
+   ctx.arc(x,y,.052,0,tau)
+   ctx.fillStyle=accent;ctx.fill()
+ }
+ ctx.restore()
 }
-function next(now){
-  if(!playing||!onscreen||document.hidden)return
-  if(now-last>=60){
-    elapsed+=Math.min(100,now-last)/1000
-    last=now
-    pointer+=(goal-pointer)*.1
-    paint(elapsed)
-  }
-  frame=requestAnimationFrame(next)
+const minis=[...document.querySelectorAll('.mini canvas')]
+let motion=!matchMedia('(prefers-reduced-motion: reduce)').matches
+let visible=false,frame,last=0,t=0,offset=0,target=0
+function layout(){
+ prepare(canvas)
+ draw(canvas,0,sin(t)+offset)
+ minis.forEach((c,i)=>{prepare(c);draw(c,i+1)})
+}
+function tick(now){
+ if(!motion||!visible||document.hidden)return
+ if(now-last>76){
+   t+=min(now-last,100)*.00038;last=now
+   offset+=(target-offset)*.1
+   draw(canvas,0,sin(t)+offset)
+ }
+ frame=requestAnimationFrame(tick)
 }
 function update(){
-  toggleMotion.classList.toggle('paused',!playing)
-  toggleMotion.setAttribute('aria-label',playing?toggleMotion.dataset.stop:toggleMotion.dataset.play)
-  cancelAnimationFrame(frame)
-  last=performance.now()
-  if(playing && onscreen)frame=requestAnimationFrame(next)
+ toggleMotion.classList.toggle('paused',!motion)
+ toggleMotion.setAttribute('aria-label',motion?toggleMotion.dataset.stop:toggleMotion.dataset.play)
+ cancelAnimationFrame(frame)
+ if(motion&&visible)frame=requestAnimationFrame(tick)
 }
-toggleMotion.onclick=()=>{playing=!playing;update()}
-canvas.onpointermove=e=>{goal=2*e.offsetX/w-1}
-canvas.onpointerleave=()=>{goal=0}
-new IntersectionObserver(([entry])=>{onscreen=entry.isIntersecting;update()}).observe(canvas)
-document.addEventListener('visibilitychange', update)
-new ResizeObserver(resize).observe(canvas)
-resize()
+toggleMotion.onclick=()=>{motion=!motion;update()}
+canvas.onpointermove=e=>{target=e.offsetX/canvas.clientWidth-.5}
+canvas.onpointerleave=()=>{target=0}
+minis.forEach((c,i)=>{
+ const control=c.closest('button')
+ let id
+ function animate(){
+  if(!motion)return
+  const start=performance.now()
+  cancelAnimationFrame(id)
+  function step(now){
+   const progress=min(1,(now-start)/1300)
+   draw(c,i+1,sin(progress*PI)*2.8)
+   if(progress<1)id=requestAnimationFrame(step)
+  }
+  id=requestAnimationFrame(step)
+ }
+ control.addEventListener('mouseenter',animate)
+ control.addEventListener('focus',animate)
+})
+new IntersectionObserver(([entry])=>{visible=entry.isIntersecting;update()}).observe(canvas)
+document.addEventListener('visibilitychange',update)
+new ResizeObserver(layout).observe(canvas)
+layout()
